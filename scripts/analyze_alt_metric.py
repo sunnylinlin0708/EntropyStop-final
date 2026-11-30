@@ -1,5 +1,6 @@
 
 import argparse
+import csv
 import sys
 from pathlib import Path
 
@@ -10,7 +11,7 @@ from scipy.stats import pearsonr
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.common import run_experiment, read_dataset_list
+from src.common import EntropyStopRule, run_experiment, read_dataset_list
 from src.logger import CSVStepLogger
 from src.alt_metric_stop import bss_metric, silhouette_metric
 
@@ -19,6 +20,56 @@ METRICS = {
     "BSSAE": bss_metric,
     "SilhouetteAE": silhouette_metric
 }
+
+
+def summarize_curve(log_path):
+    df = pd.read_csv(log_path)
+    valid = df.dropna(subset=["metric_value", "AUC"])
+    if len(valid) < 2 or valid["metric_value"].nunique() < 2 or valid["AUC"].nunique() < 2:
+        r = np.nan
+    else:
+        r, _ = pearsonr(-valid["metric_value"], valid["AUC"])
+    return df, r
+
+
+def rebuild_correlations(out, datasets, seeds):
+    """Recover the correlation table from complete full-run curve logs."""
+    with (ROOT / "results/analysis/correlation_summary.csv").open(
+        encoding="utf-8", newline=""
+    ) as f:
+        expected_updates = {
+            (row["dataset"], int(row["seed"])): int(row["total_updates"])
+            for row in csv.DictReader(f)
+        }
+    records = []
+    for dataset in datasets:
+        for seed in seeds:
+            for method in METRICS:
+                log = out / "curves" / f"{Path(dataset).stem}_{method}_seed{seed}.csv"
+                df, r = summarize_curve(log)
+                if len(df) != expected_updates[(dataset, seed)] or not np.array_equal(
+                    df["iter"].to_numpy(), np.arange(len(df))
+                ):
+                    raise ValueError(f"Incomplete full-run curve: {log}")
+                if (
+                    not np.isfinite(df["metric_value"]).all()
+                    or not df["dataset"].eq(dataset).all()
+                    or not df["method"].eq(method).all()
+                    or not df["seed"].eq(seed).all()
+                ):
+                    raise ValueError(f"Invalid full-run curve: {log}")
+                rule = EntropyStopRule()
+                for value in df["metric_value"]:
+                    if rule.step(value):
+                        break
+                selected = df.iloc[rule.best_iter]
+                records.append({
+                    "dataset": dataset, "method": method, "seed": seed,
+                    "pearson_r": r, "best_iter": rule.best_iter,
+                    "stop_trigger_iter": rule.stop_trigger_iter,
+                    "total_iter": len(df), "AUC": selected["AUC"], "AP": selected["AP"],
+                })
+    pd.DataFrame(records).to_csv(out / "correlation.csv", index=False)
 
 
 def main():
@@ -30,6 +81,10 @@ def main():
                         default=[0, 1, 2, 3, 4])
     parser.add_argument("--out",
                         default="results/altmetric/analysis")
+    parser.add_argument(
+        "--from-curves", action="store_true",
+        help="Rebuild the correlation table from complete existing 500-epoch logs",
+    )
 
     args = parser.parse_args()
 
@@ -38,13 +93,22 @@ def main():
     )
 
     out = ROOT / args.out
-    out.mkdir(parents=True, exist_ok=True)
+    if args.from_curves:
+        if args.datasets or args.seeds != [0, 1, 2, 3, 4]:
+            parser.error("--from-curves requires the full dataset and seed grid")
+        rebuild_correlations(out, datasets, args.seeds)
+        return
+
+    try:
+        out.mkdir(parents=True, exist_ok=False)
+    except FileExistsError:
+        parser.error(f"Output directory already exists: {out}. Choose a new --out.")
 
     records = []
 
-    for dataset in datasets:
+    for dataset in dict.fromkeys(datasets):
 
-        for seed in args.seeds:
+        for seed in dict.fromkeys(args.seeds):
 
             for method, metric_fn in METRICS.items():
 
@@ -53,9 +117,6 @@ def main():
                 log_path = out / "curves" / (
                     f"{Path(dataset).stem}_{method}_seed{seed}.csv"
                 )
-
-                if log_path.exists():
-                    log_path.unlink()
 
                 # 使用 B 的共用框架
                 with CSVStepLogger(log_path) as logger:
@@ -82,30 +143,7 @@ def main():
                         auc_every_step=False
                     )
 
-                # 讀取完整訓練紀錄
-                df = pd.read_csv(log_path)
-
-                # 只保留有 AUC 的 iteration
-                valid = df.dropna(
-                    subset=["metric_value", "AUC"]
-                ).copy()
-
-                # B 的框架存的是負值，因此轉回正值
-                metric_values = -valid["metric_value"]
-                auc_values = valid["AUC"]
-
-                # 計算 Pearson correlation
-                if (
-                    len(valid) < 2
-                    or metric_values.nunique() < 2
-                    or auc_values.nunique() < 2
-                ):
-                    r = np.nan
-                else:
-                    r, _ = pearsonr(
-                        metric_values,
-                        auc_values
-                    )
+                _, r = summarize_curve(log_path)
 
                 records.append({
                     "dataset": dataset,

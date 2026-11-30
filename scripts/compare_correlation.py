@@ -1,9 +1,15 @@
 
+import argparse
 from pathlib import Path
 import pandas as pd
 import matplotlib.pyplot as plt
 
 ROOT = Path(__file__).resolve().parents[1]
+parser = argparse.ArgumentParser(description="Compare B and C correlations and plot their curves.")
+parser.add_argument("--analysis", default="results/altmetric/analysis")
+parser.add_argument("--figures", default="figures/altmetric")
+args = parser.parse_args()
+out = ROOT / args.analysis
 
 # B 的相關性結果
 b = pd.read_csv(
@@ -12,7 +18,7 @@ b = pd.read_csv(
 
 # C 的相關性結果
 c = pd.read_csv(
-    ROOT / "results/altmetric/analysis/correlation.csv"
+    out / "correlation.csv"
 )
 
 # 將 Entropy 相關性方向反轉
@@ -31,7 +37,8 @@ c = c.pivot(
 merged = b.merge(
     c,
     on=["dataset", "seed"],
-    how="inner"
+    how="inner",
+    validate="one_to_one"
 )
 
 # 確認配對完整
@@ -39,8 +46,6 @@ if len(merged) != 60:
     raise ValueError(
         f"Expected 60 dataset-seed pairs, got {len(merged)}"
     )
-
-out = ROOT / "results/altmetric/analysis"
 
 merged.to_csv(
     out / "correlation_comparison.csv",
@@ -73,7 +78,7 @@ ax.set_ylim(-1, 1)
 plt.xticks(rotation=45, ha="right")
 plt.tight_layout()
 
-figures = ROOT / "figures/altmetric"
+figures = ROOT / args.figures
 figures.mkdir(parents=True, exist_ok=True)
 
 plt.savefig(
@@ -81,4 +86,31 @@ plt.savefig(
     dpi=300
 )
 
-plt.show()
+plt.close(ax.figure)
+
+# Keep each method's own AUC series on the common optimizer-update axis.
+for dataset in ("18_Ionosphere", "14_glass", "39_vertebral", "26_optdigits"):
+    seed = 0
+    curves = [
+        ("EntropyAE", ROOT / f"results/analysis/curves/{dataset}_seed{seed}.csv",
+         "Loss entropy", 1),
+        ("BSSAE", out / f"curves/{dataset}_BSSAE_seed{seed}.csv", "BSS/TSS", -1),
+        ("SilhouetteAE", out / f"curves/{dataset}_SilhouetteAE_seed{seed}.csv",
+         "Mean silhouette", -1),
+    ]
+    fig, axes = plt.subplots(3, 1, sharex=True, figsize=(10, 8), layout="constrained")
+    for axis, (method, path, label, sign) in zip(axes, curves):
+        data = pd.read_csv(path)
+        auc = data.dropna(subset=["AUC"])
+        axis.plot(data["iter"], sign * data["metric_value"], color="#236b8e",
+                  linewidth=0.9)
+        axis.set_ylabel(label, color="#236b8e")
+        axis.set_title(method, loc="left", fontsize=10)
+        auc_axis = axis.twinx()
+        auc_axis.plot(auc["iter"], auc["AUC"], color="#a34627", linewidth=1.1)
+        auc_axis.set_ylabel("AUC", color="#a34627")
+        auc_axis.set_ylim(0, 1)
+    axes[-1].set_xlabel("Optimizer update (zero-based)")
+    fig.suptitle(f"{dataset} — seed {seed}")
+    fig.savefig(figures / f"{dataset}_seed{seed}_metric_auc.png", dpi=180)
+    plt.close(fig)

@@ -1,0 +1,9 @@
+metric,method,reference,alternative,n_datasets,wins,ties,losses,mean_delta,median_delta,statistic,p_value
+AUC,BSSAE,EntropyAE,greater,12,4,0,8,-0.0403283167,-0.0060258,22,0.911865234
+AUC,SilhouetteAE,EntropyAE,greater,12,6,0,6,-0.00430391667,-0.0009272,32,0.715332031
+AUC,SmoothAE-EMA,EntropyAE,greater,12,3,0,9,-0.00158096667,-0.0006985,21,0.924316406
+AUC,SmoothAE-MA,EntropyAE,greater,12,3,0,9,-0.00151925,-0.0003923,23,0.898193359
+AP,BSSAE,EntropyAE,greater,12,4,0,8,-0.0412801667,-0.0034397,20,0.935302734
+AP,SilhouetteAE,EntropyAE,greater,12,6,0,6,-0.00614543333,-0.0007751,33,0.688964844
+AP,SmoothAE-EMA,EntropyAE,greater,12,2,0,10,-0.000701766667,-0.0001925,17,0.961425781
+AP,SmoothAE-MA,EntropyAE,greater,12,3,0,9,-0.000274616667,-0.0001303,27,0.830322266

@@ -51,13 +51,16 @@ def main():
     )
 
     out = ROOT / args.out
-    out.mkdir(parents=True, exist_ok=True)
+    try:
+        out.mkdir(parents=True, exist_ok=False)
+    except FileExistsError:
+        parser.error(f"Output directory already exists: {out}. Choose a new --out.")
 
-    for dataset in datasets:
+    for dataset in dict.fromkeys(datasets):
 
-        for method in args.methods:
+        for method in dict.fromkeys(args.methods):
 
-            for seed in args.seeds:
+            for seed in dict.fromkeys(args.seeds):
 
                 print(
                     f"Running {dataset} | "
@@ -68,9 +71,6 @@ def main():
                     out / "curves" /
                     f"{Path(dataset).stem}_{method}_seed{seed}.csv"
                 )
-
-                if log_path.exists():
-                    log_path.unlink()
 
                 with CSVStepLogger(log_path) as logger:
 

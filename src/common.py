@@ -179,6 +179,7 @@ def run_experiment(
     full_run: bool = False,
     step_logger: CSVStepLogger | None = None,
     auc_every_step: bool = False,
+    synchronize_timing: bool = False,
 ) -> TrainingResult:
     """Run A-compatible AE training; plug in a new metric or stop rule.
 
@@ -225,6 +226,9 @@ def run_experiment(
     actual_stop = False
     stop_trigger = None
     steps_per_epoch = (len(x) + batch_size - 1) // batch_size
+    synchronize_cuda = synchronize_timing and device.type == "cuda"
+    if synchronize_cuda:
+        torch.cuda.synchronize(device)
     start = time.perf_counter()
 
     for e in range(epochs):
@@ -270,6 +274,8 @@ def run_experiment(
         if actual_stop and not full_run:
             break
 
+    if synchronize_cuda:
+        torch.cuda.synchronize(device)
     train_time = time.perf_counter() - start
     if not is_vanilla:
         if best_state is None:
